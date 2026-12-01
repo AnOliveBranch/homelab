@@ -1,7 +1,7 @@
 ##
 
 [[build]]
-name = "Pelagius-build"
+name = "pelagius-build"
 [build.config]
 builder = "vm-docker-01"
 repo = "AnOliveBranch/Pelagius"
@@ -9,7 +9,7 @@ repo = "AnOliveBranch/Pelagius"
 ##
 
 [[build]]
-name = "HermaeusMora-build"
+name = "hermaeusmora-build"
 [build.config]
 builder = "vm-docker-01"
 repo = "AnOliveBranch/HermaeusMora"
@@ -17,7 +17,7 @@ repo = "AnOliveBranch/HermaeusMora"
 ##
 
 [[build]]
-name = "SoupRoles-build"
+name = "souproles-build"
 [build.config]
 builder = "vm-docker-01"
 repo = "AnOliveBranch/SoupRoles"

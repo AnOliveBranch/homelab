@@ -41,6 +41,7 @@ tags = ["infra"]
 region = "Hircine"
 enabled = true
 external_address = "[fd67:84d2:d793:0:7969:9ff6:156c:1f9b]"
+mem_warning = 90.0 # Machine has very low RAM, only alert at 90% usage
 
 ##
 
