@@ -15,7 +15,7 @@ services:
     container_name: beszel
     restart: unless-stopped
     environment:
-      - APP_URL=http://localhost:8090
+      - APP_URL=https://beszel.home.anolivebranch.dev
     ports:
       - 8090:8090
     volumes:
