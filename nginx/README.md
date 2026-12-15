@@ -1,28 +1,10 @@
 # Nginx configuration
 
-Run `./update-nginx.sh` from this directory. It copies `http.conf` to
-`/etc/nginx/conf.d/00-proxy-http.conf`, copies the includes and host files,
-then tests and reloads Nginx. The main Nginx configuration must include
-`/etc/nginx/conf.d/*.conf` inside its `http` block. Load `http.conf` only once,
-before the host files: its maps and log formats are HTTP-level directives.
+To set up nginx on a new server, run `chmod +x setup-nginx.sh && ./setup-nginx.sh` from this directory. It will set up the files, install nginx, then prompt to run the certbot installation. Run `./setup-certbot.sh` next. Then run `./install-certs.sh` to get the wildcard certs. Finally, run `./update-nginx.sh` to apply all changes.
+
+To update nginx configuration on an existing server, run `./update-nginx.sh`. This will update all of the configuration files and hosts, as well as upgrade nginx to the latest version. It removes `.conf` files from `/etc/nginx/conf.d/hosts/` if they are not in the repository's `hosts/` directory, including manually created files. Other files are left untouched. If the configuration test fails, the running configuration remains active, but the copied and removed files are not rolled back.
 
 To add an internal host, copy `template-internal.conf` to `hosts/`, replace the
 placeholders, and deploy. Shared server and location directives belong in
 `include/default.conf` and `include/proxy.conf`; do not copy the maps into
 individual host files.
-
-Before deploying:
-
-- Configure an Nginx `resolver` in the HTTP context using a DNS server reachable
-  by Nginx that resolves the upstream hostnames. Variable-based `proxy_pass`
-  needs an Nginx resolver even when system DNS is configured.
-- The forwarded-protocol maps accept client-supplied headers; ensure an upstream
-  proxy overwrites them if applications rely on those headers for security.
-- HTTPS upstream certificate verification is not enabled in `proxy.conf`.
-  Configure verification and a trusted CA if upstream authentication is needed.
-
-`nginx-ext.conf` and `ns0.conf` are older examples, not deployed by
-`update-nginx.sh`. They reference an ACME include absent from this repository
-and a separate `npm-2` certificate; reconcile those paths before using them.
-`setup-certbot.sh` overwrites `/etc/letsencrypt/cloudflare.ini` with a
-placeholder, so do not rerun it without backing up existing credentials.

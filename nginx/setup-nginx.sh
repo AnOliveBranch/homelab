@@ -6,6 +6,7 @@ set -euo pipefail
 mkdir -p /root/.gnupg
 mkdir -p /usr/share/keyrings
 sudo mkdir -p /data/logs
+sudo mkdir -p /etc/nginx/conf.d
 sudo chown -R www-data:www-data /data/logs
 sudo chmod +x setup-certbot.sh
 sudo chmod +x update-nginx.sh
@@ -13,8 +14,8 @@ sudo chmod +x install-certs.sh
 
 # Setup custom Nginx configuration files
 sudo cp -r include /etc/nginx/conf.d/
+sudo cp -r hosts /etc/nginx/conf.d/
 sudo cp http.conf /etc/nginx/conf.d/00-proxy-http.conf
-sudo cp hosts/*.conf /etc/nginx/conf.d/
 
 # Install dependencies for Nginx repository setup
 sudo apt update
