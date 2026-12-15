@@ -30,3 +30,6 @@ cp -r include /etc/nginx/conf.d/
 
 # Install our hosts
 cp -r hosts/*.conf /etc/nginx/conf.d/
+
+# Reload Nginx to apply changes
+sudo nginx -t && sudo nginx -s reload
