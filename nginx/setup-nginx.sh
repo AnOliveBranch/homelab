@@ -26,6 +26,6 @@ sudo apt install -y nginx
 # Set up and run certbot installation
 sudo chmod +x setup-certbot.sh
 sudo chmod +x update-nginx.sh
+sudo chmod +x install-certs.sh
 
-# Install our custom Nginx configuration
-sudo cp -r include /etc/nginx/conf.d/ && sudo cp -r hosts/*.conf /etc/nginx/conf.d/
+echo "Nginx installation complete. You can now run ./setup-certbot.sh to configure SSL certificates."
