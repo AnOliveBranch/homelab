@@ -11,6 +11,11 @@ sudo chmod +x setup-certbot.sh
 sudo chmod +x update-nginx.sh
 sudo chmod +x install-certs.sh
 
+# Setup custom Nginx configuration files
+sudo cp -r include /etc/nginx/conf.d/
+sudo cp http.conf /etc/nginx/conf.d/00-proxy-http.conf
+sudo cp hosts/*.conf /etc/nginx/conf.d/
+
 # Install dependencies for Nginx repository setup
 sudo apt update
 sudo apt install -y curl gnupg2 ca-certificates lsb-release debian-archive-keyring
