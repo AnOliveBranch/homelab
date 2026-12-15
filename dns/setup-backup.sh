@@ -13,4 +13,5 @@ chmod +x /etc/keepalived/check_dns.sh
 
 echo "Keepalived configuration downloaded."
 echo "Action required: Update [HOST IPv6 ADDRESS] in /etc/keepalived/keepalived.conf and configure password"
+echo "Updating the interface from eth0 may be required"
 echo "Then restart the keepalived service to apply the changes."
