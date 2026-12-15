@@ -1,3 +1,5 @@
+#!/bin/bash
+
 # Install snap
 sudo apt install -y snapd
 
@@ -20,3 +22,5 @@ echo "After setting up the Cloudflare credentials, you can use certbot with the 
 echo "Run certbot with the cloudflare plugin using the following command:"
 echo "certbot certonly --dns-cloudflare --dns-cloudflare-credentials /etc/letsencrypt/cloudflare.ini --dns-cloudflare-propagation-seconds 60 -i nginx -d anolivebranch.dev -d home.anolivebranch.dev"
 echo "After installation, verify renewal with sudo certbot renew --dry-run"
+echo "Then reload Nginx to apply the new certificates."
+echo "sudo nginx -t && sudo nginx -s reload"

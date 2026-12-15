@@ -1,3 +1,5 @@
+#!/bin/bash
+
 # Install dependencies for Nginx repository setup
 sudo apt update
 sudo apt install -y curl gnupg2 ca-certificates lsb-release debian-archive-keyring
@@ -22,10 +24,7 @@ sudo apt update
 sudo apt install -y nginx
 
 # Set up and run certbot installation
-sudo chmod +x setup-certbot.sh && sudo ./setup-certbot.sh
+sudo chmod +x setup-certbot.sh
 
 # Install our custom Nginx configuration
 sudo cp -r include /etc/nginx/conf.d/ && sudo cp -r hosts/*.conf /etc/nginx/conf.d/
-
-# Reload Nginx to apply changes
-sudo nginx -t && sudo nginx -s reload
