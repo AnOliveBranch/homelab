@@ -25,6 +25,7 @@ sudo apt install -y nginx
 
 # Set up and run certbot installation
 sudo chmod +x setup-certbot.sh
+sudo chmod +x update-nginx.sh
 
 # Install our custom Nginx configuration
 sudo cp -r include /etc/nginx/conf.d/ && sudo cp -r hosts/*.conf /etc/nginx/conf.d/
