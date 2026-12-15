@@ -19,8 +19,3 @@ EOF
 sudo chmod 600 /etc/letsencrypt/cloudflare.ini
 echo "Cloudflare credentials setup required! Please replace YOUR_CLOUDFLARE_API_TOKEN with your actual Cloudflare API token in /etc/letsencrypt/cloudflare.ini"
 echo "After setting up the Cloudflare credentials, run ./install-certs.sh"
-echo "Run certbot with the cloudflare plugin using the following command:"
-echo "certbot certonly --dns-cloudflare --dns-cloudflare-credentials /etc/letsencrypt/cloudflare.ini --dns-cloudflare-propagation-seconds 30 -i nginx -d anolivebranch.dev -d home.anolivebranch.dev"
-echo "After installation, verify renewal with sudo certbot renew --dry-run"
-echo "Then reload Nginx to apply the new certificates."
-echo "sudo nginx -t && sudo nginx -s reload"
