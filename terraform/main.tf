@@ -12,30 +12,41 @@ provider "proxmox" {
 }
 
 resource "proxmox_vm_qemu" "test" {
-  name         = "terraform-test"
-  target_node  = "arkay"
-  force_create = true
+  name        = "terraform-test"
+  target_node = "arkay"
+  clone       = "debian-13-agent"
+  agent = 1
+  full_clone  = true
 
-  boot   = "order=ide2;scsi0"
   memory = 2048
-
-  cpu {
-    cores = 2
-  }
-
+  boot   = "order=ide2;scsi0"
   scsihw = "virtio-scsi-pci"
 
-  disk {
-    slot = "ide2"
-    type = "cdrom"
-    iso  = "hermaeus:iso/debian-13.8.0-amd64-netinst.iso"
+  cpu {
+      cores = 2
   }
 
-  disk {
-    slot    = "scsi0"
-    type    = "disk"
-    storage = "local-lvm"
-    size    = "20G"
+  os_type   = "cloud-init"
+  ciuser    = "debian"
+  ipconfig0 = "ip=dhcp"
+  sshkeys   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKU28zqqTDDNygdo4BBRw1NN7Eu/+sKLDi+gzeEQTHRy"
+
+  disks {
+    ide {
+      ide2 {
+        cloudinit {
+          storage = "local-lvm"
+        }
+      }
+    }
+    scsi {
+      scsi0 {
+        disk {
+          storage = "local-lvm"
+          size    = "20G"
+        }
+      }
+    }
   }
 
   network {
@@ -43,4 +54,10 @@ resource "proxmox_vm_qemu" "test" {
     model  = "virtio"
     bridge = "vmbr0"
   }
+
+  
+}
+
+output "vm_ip" {
+  value = proxmox_vm_qemu.test.default_ipv4_address
 }
