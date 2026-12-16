@@ -1,8 +1,8 @@
 terraform {
   required_providers {
     proxmox = {
-      source  = "Terraform-for-Proxmox/proxmox"
-      version = "0.0.1"
+      source  = "telmate/proxmox"
+      version = "3.0.2-rc10"
     }
   }
 }
@@ -16,20 +16,30 @@ resource "proxmox_vm_qemu" "test" {
   target_node  = "arkay"
   force_create = true
 
-  iso    = "hermaeus:iso/debian-13.8.0-amd64-netinst.iso"
   boot   = "order=ide2;scsi0"
-  cores  = 2
   memory = 2048
+
+  cpu {
+    cores = 2
+  }
 
   scsihw = "virtio-scsi-pci"
 
   disk {
-    type    = "scsi"
+    slot = "ide2"
+    type = "cdrom"
+    iso  = "hermaeus:iso/debian-13.8.0-amd64-netinst.iso"
+  }
+
+  disk {
+    slot    = "scsi0"
+    type    = "disk"
     storage = "local-lvm"
     size    = "20G"
   }
 
   network {
+    id     = 0
     model  = "virtio"
     bridge = "vmbr0"
   }
