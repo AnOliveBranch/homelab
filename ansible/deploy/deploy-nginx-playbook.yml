@@ -38,10 +38,11 @@
   gather_facts: false
   vars:
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
-  vars_files:
-    - ../vault.yml
 
   tasks:
+    - name: Load vaulted variables
+      ansible.builtin.import_tasks: ../modules/tasks/load-vault.yml
+
     - name: Wait for SSH
       ansible.builtin.wait_for_connection:
         timeout: 300
@@ -69,6 +70,7 @@
     - name: Allow Certbot DNS plugins
       ansible.builtin.command:
         argv: [snap, set, certbot, trust-plugin-with-root=ok]
+      changed_when: true
       when:
         - certbot_snap_config is not skipped
         - (certbot_snap_config.stdout | from_json).get('trust-plugin-with-root') != 'ok'

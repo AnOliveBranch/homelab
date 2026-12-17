@@ -4,19 +4,22 @@
   gather_facts: false
   vars:
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
-  vars_files:
-    - ../vault.yml
 
   tasks:
+    - name: Load vaulted variables
+      ansible.builtin.import_tasks: ../modules/tasks/load-vault.yml
+
     - name: Initialize Terraform
       ansible.builtin.command:
         argv: [terraform, init]
         chdir: "{{ playbook_dir }}/../../terraform"
+      changed_when: true
 
     - name: Create Terraform plan
       ansible.builtin.command:
         argv: [terraform, plan, "-out=tfplan"]
         chdir: "{{ playbook_dir }}/../../terraform"
+      changed_when: true
       environment:
         PM_API_TOKEN_ID: "{{ proxmox_token_id }}"
         PM_API_TOKEN_SECRET: "{{ proxmox_token_secret }}"
@@ -29,7 +32,8 @@
       register: terraform_plan
       changed_when: false
 
-    - ansible.builtin.debug:
+    - name: Display plan
+      ansible.builtin.debug:
         msg: "{{ terraform_plan.stdout_lines }}"
 
     - name: Approve plan
@@ -37,7 +41,8 @@
         prompt: "Type yes to apply this plan"
       register: approval
 
-    - ansible.builtin.assert:
+    - name: Verify plan was approved
+      ansible.builtin.assert:
         that: approval.user_input == "yes"
         fail_msg: "Plan not approved."
 
@@ -45,6 +50,7 @@
       ansible.builtin.command:
         argv: [terraform, apply, tfplan]
         chdir: "{{ playbook_dir }}/../../terraform"
+      changed_when: true
       environment:
         PM_API_TOKEN_ID: "{{ proxmox_token_id }}"
         PM_API_TOKEN_SECRET: "{{ proxmox_token_secret }}"

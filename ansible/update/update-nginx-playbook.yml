@@ -39,8 +39,7 @@
 
     - name: Update all packages to their latest version
       ansible.builtin.apt:
-        name: "*"
-        state: latest
+        upgrade: full
         update_cache: true
         autoremove: true
 
@@ -70,6 +69,9 @@
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../../nginx/{{ item }}"
         dest: /etc/nginx/conf.d/
+        mode: "0644"
+        owner: www-data
+        group: www-data
       loop:
         - include
         - hosts
@@ -80,6 +82,8 @@
         src: "{{ playbook_dir }}/../../nginx/http.conf"
         dest: /etc/nginx/conf.d/00-proxy-http.conf
         mode: "0644"
+        owner: www-data
+        group: www-data
       notify: Validate and reload Nginx
 
     - name: Check whether systemd needs to reload the Nginx unit

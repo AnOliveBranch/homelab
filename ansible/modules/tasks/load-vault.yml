@@ -1,0 +1,10 @@
+- name: Read vaulted variables
+  block:
+    - name: Read the vault
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../vault.yml"
+      no_log: true
+  rescue:
+    - name: Report vault loading failure
+      ansible.builtin.fail:
+        msg: "Unable to load ansible/vault.yml. Ensure it exists and provide the correct vault password (for example, --ask-vault-pass)."

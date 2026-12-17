@@ -4,14 +4,16 @@
   gather_facts: false
   vars:
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
-  vars_files:
-    - ../vault.yml
 
   tasks:
+    - name: Load vaulted variables
+      ansible.builtin.import_tasks: ../modules/tasks/load-vault.yml
+
     - name: Initialize Terraform
       ansible.builtin.command:
         argv: [terraform, init, "-input=false"]
         chdir: "{{ playbook_dir }}/../../terraform"
+      changed_when: true
 
     - name: Read current Terraform workspace
       ansible.builtin.command:
@@ -25,6 +27,7 @@
         argv:
           [terraform, plan, "-destroy", "-input=false", "-out=destroy.tfplan"]
         chdir: "{{ playbook_dir }}/../../terraform"
+      changed_when: true
       environment:
         PM_API_TOKEN_ID: "{{ proxmox_token_id }}"
         PM_API_TOKEN_SECRET: "{{ proxmox_token_secret }}"
@@ -55,6 +58,7 @@
       ansible.builtin.command:
         argv: [terraform, apply, "-input=false", destroy.tfplan]
         chdir: "{{ playbook_dir }}/../../terraform"
+      changed_when: true
       environment:
         PM_API_TOKEN_ID: "{{ proxmox_token_id }}"
         PM_API_TOKEN_SECRET: "{{ proxmox_token_secret }}"
