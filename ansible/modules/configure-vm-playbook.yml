@@ -1,0 +1,76 @@
+- name: Configure VM
+  hosts: "{{ vm_hosts }}"
+  become: true
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Wait for cloud-init
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+
+    - name: Set hostname
+      ansible.builtin.hostname:
+        name: "{{ vm_hostname }}"
+
+    - name: Install essential packages
+      ansible.builtin.apt:
+        name:
+          - sudo
+          - git
+          - curl
+          - wget
+          - unattended-upgrades
+          - needrestart
+          - vim
+        state: present
+        update_cache: true
+
+    - name: Update all packages to their latest version
+      ansible.builtin.apt:
+        name: "*"
+        state: latest
+        update_cache: true
+        autoremove: true
+
+    - name: Install bashrc
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../.bashrc"
+        dest: /etc/bash.bashrc
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install SSH keys
+      ansible.posix.authorized_key:
+        user: "{{ ansible_user }}"
+        state: present
+        exclusive: false
+        key: "{{ lookup('ansible.builtin.file', playbook_dir + '/../../ssh/authorized_keys') }}"
+
+    - name: Check for reboot marker
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_marker
+
+    - name: Check whether the running kernel is outdated
+      ansible.builtin.command:
+        argv: [needrestart, -b, -k]
+      register: kernel_check
+      changed_when: false
+
+    - name: Verify the kernel reboot check succeeded
+      ansible.builtin.assert:
+        that:
+          - "kernel_check.stdout is search('(?m)^NEEDRESTART-KSTA: [123]$')"
+        fail_msg: "Unable to determine kernel reboot status: {{ kernel_check.stdout }}"
+
+    - name: Reboot after package upgrade
+      ansible.builtin.reboot:
+        reboot_timeout: 300
+      when: "reboot_marker.stat.exists or kernel_check.stdout is search('(?m)^NEEDRESTART-KSTA: [23]$')"

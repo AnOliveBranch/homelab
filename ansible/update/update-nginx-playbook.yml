@@ -1,0 +1,121 @@
+- name: Discover the Nginx VM
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+  tasks:
+    - name: Read VM address
+      ansible.builtin.command:
+        argv: [terraform, output, "-raw", nginx_vm_ip4]
+        chdir: "{{ playbook_dir }}/../../terraform"
+      register: nginx_ip
+      changed_when: false
+
+    - name: Verify the Nginx VM address is available
+      ansible.builtin.assert:
+        that: nginx_ip.stdout | trim | length > 0
+        fail_msg: "Terraform has no Nginx VM address. Apply Terraform and check the VM guest agent."
+
+    - name: Add VM to temporary inventory
+      ansible.builtin.add_host:
+        name: new_nginx
+        ansible_host: "{{ nginx_ip.stdout }}"
+        ansible_user: debian
+        vm_hostname: vm-nginx
+
+- name: Nginx system and configuration update
+  hosts: new_nginx
+  become: true
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+  tasks:
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Update all packages to their latest version
+      ansible.builtin.apt:
+        name: "*"
+        state: latest
+        update_cache: true
+        autoremove: true
+
+    - name: Check for reboot marker
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_marker
+
+    - name: Check whether the running kernel is outdated
+      ansible.builtin.command:
+        argv: [needrestart, -b, -k]
+      register: kernel_check
+      changed_when: false
+
+    - name: Verify the kernel reboot check succeeded
+      ansible.builtin.assert:
+        that:
+          - "kernel_check.stdout is search('(?m)^NEEDRESTART-KSTA: [123]$')"
+        fail_msg: "Unable to determine kernel reboot status: {{ kernel_check.stdout }}"
+
+    - name: Reboot after package upgrade
+      ansible.builtin.reboot:
+        reboot_timeout: 300
+      when: "reboot_marker.stat.exists or kernel_check.stdout is search('(?m)^NEEDRESTART-KSTA: [23]$')"
+
+    - name: Copy Nginx configuration directories
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../nginx/{{ item }}"
+        dest: /etc/nginx/conf.d/
+      loop:
+        - include
+        - hosts
+      notify: Validate and reload Nginx
+
+    - name: Copy HTTP configuration
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../nginx/http.conf"
+        dest: /etc/nginx/conf.d/00-proxy-http.conf
+        mode: "0644"
+      notify: Validate and reload Nginx
+
+    - name: Check whether systemd needs to reload the Nginx unit
+      ansible.builtin.command:
+        argv:
+          [
+            systemctl,
+            show,
+            nginx.service,
+            "--property=NeedDaemonReload",
+            "--value",
+          ]
+      register: nginx_daemon_reload
+      changed_when: false
+      failed_when: nginx_daemon_reload.rc != 0 or nginx_daemon_reload.stdout not in ['yes', 'no']
+      check_mode: false
+
+    - name: Reload systemd when the Nginx unit has changed
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: nginx_daemon_reload.stdout == 'yes'
+      changed_when: true
+
+    - name: Ensure Nginx is running
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Validate and reload Nginx
+      ansible.builtin.command: nginx -t
+      changed_when: true
+      notify: Reload Nginx
+
+    - name: Reload Nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded

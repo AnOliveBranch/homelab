@@ -1,0 +1,51 @@
+- name: Apply Terraform configuration
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  vars_files:
+    - ../vault.yml
+
+  tasks:
+    - name: Initialize Terraform
+      ansible.builtin.command:
+        argv: [terraform, init]
+        chdir: "{{ playbook_dir }}/../../terraform"
+
+    - name: Create Terraform plan
+      ansible.builtin.command:
+        argv: [terraform, plan, "-out=tfplan"]
+        chdir: "{{ playbook_dir }}/../../terraform"
+      environment:
+        PM_API_TOKEN_ID: "{{ proxmox_token_id }}"
+        PM_API_TOKEN_SECRET: "{{ proxmox_token_secret }}"
+      no_log: true
+
+    - name: Show plan
+      ansible.builtin.command:
+        argv: [terraform, show, "-no-color", tfplan]
+        chdir: "{{ playbook_dir }}/../../terraform"
+      register: terraform_plan
+      changed_when: false
+
+    - ansible.builtin.debug:
+        msg: "{{ terraform_plan.stdout_lines }}"
+
+    - name: Approve plan
+      ansible.builtin.pause:
+        prompt: "Type yes to apply this plan"
+      register: approval
+
+    - ansible.builtin.assert:
+        that: approval.user_input == "yes"
+        fail_msg: "Plan not approved."
+
+    - name: Apply Terraform plan
+      ansible.builtin.command:
+        argv: [terraform, apply, tfplan]
+        chdir: "{{ playbook_dir }}/../../terraform"
+      environment:
+        PM_API_TOKEN_ID: "{{ proxmox_token_id }}"
+        PM_API_TOKEN_SECRET: "{{ proxmox_token_secret }}"
+      no_log: true

@@ -1,0 +1,61 @@
+- name: Destroy Terraform-managed resources
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  vars_files:
+    - ../vault.yml
+
+  tasks:
+    - name: Initialize Terraform
+      ansible.builtin.command:
+        argv: [terraform, init, "-input=false"]
+        chdir: "{{ playbook_dir }}/../../terraform"
+
+    - name: Read current Terraform workspace
+      ansible.builtin.command:
+        argv: [terraform, workspace, show]
+        chdir: "{{ playbook_dir }}/../../terraform"
+      register: terraform_workspace
+      changed_when: false
+
+    - name: Create Terraform destroy plan
+      ansible.builtin.command:
+        argv:
+          [terraform, plan, "-destroy", "-input=false", "-out=destroy.tfplan"]
+        chdir: "{{ playbook_dir }}/../../terraform"
+      environment:
+        PM_API_TOKEN_ID: "{{ proxmox_token_id }}"
+        PM_API_TOKEN_SECRET: "{{ proxmox_token_secret }}"
+      no_log: true
+
+    - name: Show destroy plan
+      ansible.builtin.command:
+        argv: [terraform, show, "-no-color", destroy.tfplan]
+        chdir: "{{ playbook_dir }}/../../terraform"
+      register: terraform_plan
+      changed_when: false
+
+    - name: Display destroy plan
+      ansible.builtin.debug:
+        msg: "{{ terraform_plan.stdout_lines }}"
+
+    - name: Approve destruction
+      ansible.builtin.pause:
+        prompt: "Type destroy to apply this plan to workspace {{ terraform_workspace.stdout }}"
+      register: approval
+
+    - name: Verify destruction was approved
+      ansible.builtin.assert:
+        that: approval.user_input | default('') == "destroy"
+        fail_msg: "Destruction was not approved; no changes were applied."
+
+    - name: Apply Terraform destroy plan
+      ansible.builtin.command:
+        argv: [terraform, apply, "-input=false", destroy.tfplan]
+        chdir: "{{ playbook_dir }}/../../terraform"
+      environment:
+        PM_API_TOKEN_ID: "{{ proxmox_token_id }}"
+        PM_API_TOKEN_SECRET: "{{ proxmox_token_secret }}"
+      no_log: true
