@@ -9,7 +9,7 @@
     - name: Read VM address
       ansible.builtin.command:
         argv: [terraform, output, "-raw", nginx_vm_ip4]
-        chdir: "{{ playbook_dir }}/../../terraform"
+        chdir: "{{ playbook_dir }}/../../terraform/nginx"
       register: nginx_ip
       changed_when: false
 
@@ -20,13 +20,13 @@
 
     - name: Add VM to temporary inventory
       ansible.builtin.add_host:
-        name: new_nginx
+        name: nginx_vm
         ansible_host: "{{ nginx_ip.stdout }}"
         ansible_user: debian
         vm_hostname: vm-nginx
 
 - name: Nginx system and configuration update
-  hosts: new_nginx
+  hosts: nginx_vm
   become: true
   gather_facts: false
   vars:
@@ -67,7 +67,7 @@
 
     - name: Copy Nginx configuration directories
       ansible.builtin.copy:
-        src: "{{ playbook_dir }}/../../nginx/{{ item }}"
+        src: "{{ playbook_dir }}/../../../configuration/nginx/{{ item }}"
         dest: /etc/nginx/conf.d/
         mode: "0644"
         owner: www-data
@@ -79,7 +79,7 @@
 
     - name: Copy HTTP configuration
       ansible.builtin.copy:
-        src: "{{ playbook_dir }}/../../nginx/http.conf"
+        src: "{{ playbook_dir }}/../../../configuration/nginx/http.conf"
         dest: /etc/nginx/conf.d/00-proxy-http.conf
         mode: "0644"
         owner: www-data

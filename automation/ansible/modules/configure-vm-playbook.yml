@@ -47,7 +47,7 @@
 
     - name: Install bashrc
       ansible.builtin.copy:
-        src: "{{ playbook_dir }}/../../.bashrc"
+        src: "{{ playbook_dir }}/../../../configuration/.bashrc"
         dest: /etc/bash.bashrc
         owner: root
         group: root
@@ -58,7 +58,7 @@
         user: "{{ ansible_user }}"
         state: present
         exclusive: false
-        key: "{{ lookup('ansible.builtin.file', playbook_dir + '/../../ssh/authorized_keys') }}"
+        key: "{{ lookup('ansible.builtin.file', playbook_dir + '/../../../configuration/authorized_keys') }}"
 
     - name: Check for reboot marker
       ansible.builtin.stat:

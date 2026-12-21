@@ -1,0 +1,286 @@
+- name: Provision new VM
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+  tasks:
+    - name: Load vaulted variables
+      ansible.builtin.import_tasks: ../modules/tasks/load-vault.yml
+
+    - name: Initialize Terraform
+      ansible.builtin.command:
+        argv: [terraform, init]
+        chdir: "{{ playbook_dir }}/../../terraform/nginx"
+      changed_when: true
+
+    - name: Create Terraform plan
+      ansible.builtin.command:
+        argv: [terraform, plan, "-out=tfplan"]
+        chdir: "{{ playbook_dir }}/../../terraform/nginx"
+      changed_when: true
+      environment:
+        PM_API_TOKEN_ID: "{{ proxmox_token_id }}"
+        PM_API_TOKEN_SECRET: "{{ proxmox_token_secret }}"
+      no_log: true
+
+    - name: Show plan
+      ansible.builtin.command:
+        argv: [terraform, show, "-no-color", tfplan]
+        chdir: "{{ playbook_dir }}/../../terraform/nginx"
+      register: terraform_plan
+      changed_when: false
+
+    - name: Display plan
+      ansible.builtin.debug:
+        msg: "{{ terraform_plan.stdout_lines }}"
+
+    - name: Approve plan
+      ansible.builtin.pause:
+        prompt: "Type yes to apply this plan"
+      register: approval
+
+    - name: Verify plan was approved
+      ansible.builtin.assert:
+        that: approval.user_input == "yes"
+        fail_msg: "Plan not approved."
+
+    - name: Apply Terraform plan
+      ansible.builtin.command:
+        argv: [terraform, apply, tfplan]
+        chdir: "{{ playbook_dir }}/../../terraform/nginx"
+      changed_when: true
+      environment:
+        PM_API_TOKEN_ID: "{{ proxmox_token_id }}"
+        PM_API_TOKEN_SECRET: "{{ proxmox_token_secret }}"
+      no_log: true
+
+- name: Discover the Nginx VM
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+  tasks:
+    - name: Read VM address
+      ansible.builtin.command:
+        argv: [terraform, output, "-raw", nginx_vm_ip4]
+        chdir: "{{ playbook_dir }}/../../terraform/nginx"
+      register: nginx_ip
+      changed_when: false
+
+    - name: Verify the Nginx VM address is available
+      ansible.builtin.assert:
+        that: nginx_ip.stdout | trim | length > 0
+        fail_msg: "Terraform has no Nginx VM address. Apply Terraform and check the VM guest agent."
+
+    - name: Read VM IPv6 address
+      ansible.builtin.command:
+        argv: [terraform, output, "-raw", nginx_vm_ip6]
+        chdir: "{{ playbook_dir }}/../../terraform/nginx"
+      register: nginx_ip6
+      changed_when: false
+
+    - name: Verify the Nginx VM IPv6 address is available
+      ansible.builtin.assert:
+        that:
+          - "':' in (nginx_ip6.stdout | trim)"
+          - nginx_ip6.stdout | trim is match('^[0-9A-Fa-f:.]+(?:/[0-9]+)?$')
+        fail_msg: "Terraform has no valid Nginx VM IPv6 address. Apply Terraform and check the VM guest agent."
+
+    - name: Add VM to temporary inventory
+      ansible.builtin.add_host:
+        name: new_nginx
+        ansible_host: "{{ nginx_ip.stdout }}"
+        ansible_user: debian
+        vm_hostname: vm-nginx
+        vm_ipv6: "{{ nginx_ip6.stdout | trim | split('/') | first }}"
+
+- name: Configure common VM settings
+  ansible.builtin.import_playbook: ../modules/configure-vm-playbook.yml
+  vars:
+    vm_hosts: new_nginx
+  tags:
+    - vm_setup
+
+- name: Configure Nginx
+  hosts: new_nginx
+  become: true
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+  tasks:
+    - name: Load vaulted variables
+      ansible.builtin.import_tasks: ../modules/tasks/load-vault.yml
+
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Install packages
+      ansible.builtin.apt:
+        name:
+          - nginx
+          - snapd
+        state: present
+        update_cache: true
+
+    - name: Install certbot
+      community.general.snap:
+        name: certbot
+        classic: true
+        state: present
+
+    - name: Read Certbot snap configuration
+      ansible.builtin.command:
+        argv: [snap, get, -d, certbot]
+      register: certbot_snap_config
+      changed_when: false
+
+    - name: Allow Certbot DNS plugins
+      ansible.builtin.command:
+        argv: [snap, set, certbot, trust-plugin-with-root=ok]
+      changed_when: true
+      when:
+        - certbot_snap_config is not skipped
+        - (certbot_snap_config.stdout | from_json).get('trust-plugin-with-root') != 'ok'
+
+    - name: Symlink certbot
+      ansible.builtin.file:
+        src: /snap/bin/certbot
+        dest: /usr/bin/certbot
+        state: link
+
+    - name: Install cloudflare certbot plugin
+      community.general.snap:
+        name: certbot-dns-cloudflare
+        state: present
+
+    - name: Create credentials directory
+      ansible.builtin.file:
+        path: /etc/letsencrypt
+        state: directory
+        mode: "0755"
+
+    - name: Configure Cloudflare credentials
+      ansible.builtin.copy:
+        dest: /etc/letsencrypt/cloudflare.ini
+        content: "dns_cloudflare_api_token = {{ cloudflare_dns_token }}\n"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Obtain wildcard certificate
+      ansible.builtin.command:
+        argv:
+          - certbot
+          - certonly
+          - --non-interactive
+          - --agree-tos
+          - --email
+          - contact@anolivebranch.dev
+          - --cert-name
+          - anolivebranch.dev
+          - --dns-cloudflare
+          - --dns-cloudflare-credentials
+          - /etc/letsencrypt/cloudflare.ini
+          - --dns-cloudflare-propagation-seconds
+          - "30"
+          - --installer
+          - nginx
+          - -d
+          - "*.anolivebranch.dev"
+          - -d
+          - "*.home.anolivebranch.dev"
+        creates: /etc/letsencrypt/live/anolivebranch.dev/fullchain.pem
+
+    - name: Create log directory
+      ansible.builtin.file:
+        path: /data/logs
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: "0755"
+
+- name: Run update nginx playbook
+  ansible.builtin.import_playbook: ../update/update-nginx-playbook.yml
+  vars:
+    vm_hosts: new_nginx
+  tags:
+    - vm_update
+
+- name: Configure keepalived
+  hosts: new_nginx
+  become: true
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+
+  tasks:
+    - name: Load vaulted variables
+      ansible.builtin.import_tasks: ../modules/tasks/load-vault.yml
+
+    - name: Wait for SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Install packages
+      ansible.builtin.apt:
+        name:
+          - keepalived
+        state: present
+        update_cache: true
+
+    - name: Verify the keepalived authentication password is available
+      ansible.builtin.assert:
+        that:
+          - keepalived_nginx_auth_pass is defined
+          - keepalived_nginx_auth_pass is string
+          - keepalived_nginx_auth_pass | length > 0
+          - keepalived_nginx_auth_pass.split() | join('') == keepalived_nginx_auth_pass
+        fail_msg: "Set keepalived_nginx_auth_pass in ansible/vault.yml for VRRP authentication."
+
+    - name: Create keepalived script user
+      ansible.builtin.user:
+        name: keepalived_script
+        system: true
+        create_home: false
+        shell: /sbin/nologin
+
+    - name: Install keepalived configuration
+      ansible.builtin.copy:
+        content: >-
+          {{ lookup('ansible.builtin.file', playbook_dir + '/../../../configuration/keepalived/nginx-backup.conf', rstrip=false)
+             | replace('[HOST IPv6 ADDRESS]', vm_ipv6)
+             | replace('[REDACTED]', keepalived_nginx_auth_pass | to_json) }}
+        dest: /etc/keepalived/keepalived.conf
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      notify: Restart keepalived
+
+    - name: Install Nginx health check script
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../../configuration/keepalived/nginx-check.sh"
+        dest: /etc/keepalived/nginx-check.sh
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Restart keepalived
+
+    - name: Ensure keepalived is running
+      ansible.builtin.service:
+        name: keepalived
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart keepalived
+      ansible.builtin.service:
+        name: keepalived
+        state: restarted

@@ -25,12 +25,14 @@ variable "cores" {
 }
 
 resource "proxmox_vm_qemu" "vm" {
-  name        = var.name
-  tags        = var.tags
-  target_node = "arkay"
-  clone       = "debian-13-agent"
-  agent       = 1
-  full_clone  = true
+  name               = var.name
+  tags               = var.tags
+  target_node        = "arkay"
+  clone              = "debian-13-agent"
+  agent              = 1
+  full_clone         = true
+  start_at_node_boot = true
+  protection         = true
 
   memory = var.memory
   boot   = "order=ide2;scsi0"

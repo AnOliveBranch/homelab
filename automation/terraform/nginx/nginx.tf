@@ -1,5 +1,5 @@
 module "nginx" {
-  source = "./modules/debian-vm"
+  source = "../modules/debian-vm"
 
   name = "vm-nginx"
   tags = "terraform,nginx"

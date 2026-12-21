@@ -44,6 +44,11 @@ The playbooks that use `ansible/vault.yml` load it at runtime, so syntax checks
 and linting do not need a vault password. The vault file is ignored by Git and
 must be supplied locally for operations that need it.
 
+The Nginx deploy playbook also uses Terraform's `nginx_vm_ip6` output as the
+keepalived IPv6 source address. Set `keepalived_auth_pass` in `ansible/vault.yml`
+to the same 1-8 character password (without whitespace) used by the backup
+Nginx node for VRRP authentication.
+
 To destroy all resources managed by the current Terraform workspace, using the
 same local state and vaulted credentials:
 
