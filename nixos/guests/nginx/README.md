@@ -27,6 +27,31 @@ is `nix run github:nix-community/nixos-generators -- --format proxmox-lxc`,
 but that generic template does **not** include this guest's configuration.
 Use this repository's build for the preconfigured guest.
 
+If `result` is a broken symlink but `nix build` succeeds, check whether Nix
+is using a rootless store. On Linux, without a writable `/nix/var/nix` or a
+daemon socket, Nix can store files under `~/.local/share/nix/root/nix/store`
+while still printing and linking to `/nix/store/...`. If `/nix/store` is not
+available to your shell, export the archive to a regular file instead:
+
+```sh
+store_path=$(nix build --no-link --print-out-paths .#nginx-lxc)
+nix store cat "$store_path/tarball/nixos-nginx_26.11_amd64.tar.xz" \
+  > /tmp/nixos-nginx_26.11_amd64.tar.xz
+xz -t /tmp/nixos-nginx_26.11_amd64.tar.xz
+```
+
+If you also want `result` to work in this environment, point it at the
+physical store location after confirming that location exists:
+
+```sh
+test -d "$HOME/.local/share/nix/root$store_path" &&
+  ln -sfnT "$HOME/.local/share/nix/root$store_path" result
+ls -lh result/tarball/
+```
+
+The next plain `nix build` may recreate the broken link in a rootless setup;
+use `--no-link` and `nix store cat` if you only need the archive.
+
 Then run Terraform from the new workspace (the provider uses the same
 `PM_API_TOKEN_ID` and `PM_API_TOKEN_SECRET` variables as the existing VM):
 
