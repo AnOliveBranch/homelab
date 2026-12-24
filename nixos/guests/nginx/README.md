@@ -72,12 +72,63 @@ deploy updates with `nixos-rebuild` instead.
 The default IPv4 is DHCP and IPv6 is SLAAC. To use static networking, supply
 `ipv4_address`/`ipv6_address` (CIDR), and `ipv4_gateway`/`ipv6_gateway` as
 appropriate. The NixOS guest leaves network management to Proxmox. Terraform
-uses `ostype = "unmanaged"` to avoid applying another distribution's setup;
-the NixOS module sets the guest hostname and root SSH keys from
+uses `ostype = "nixos"` so Proxmox writes `/etc/systemd/network/eth0.network`;
+`unmanaged` skips that setup, leaving systemd-networkd with no `eth0` network
+configuration. The NixOS module sets the guest hostname and root SSH keys from
 [`configuration/authorized_keys`](../../../configuration/authorized_keys).
 Use Proxmox's console to recover if SSH is unavailable. The LXC is
 unprivileged by default; keep it that way unless VIP testing demonstrates
 that your Proxmox policy requires otherwise.
+
+### Finding the guest IP
+
+LXCs do not use the QEMU guest agent. The Terraform provider does not expose
+the dynamically assigned IPv4/IPv6 addresses, so its outputs show the node and
+container ID, not a DHCP lease or SLAAC address.
+`terraform output -raw network_inspection` prints a command to run **on the
+Proxmox node**. For the existing guest:
+
+```sh
+# On arkay (the Proxmox host, as root):
+pct status 103
+pct exec 103 -- /run/current-system/sw/bin/ip -br addr show dev eth0
+pct exec 103 -- /run/current-system/sw/bin/networkctl status eth0
+pct exec 103 -- /run/current-system/sw/bin/cat /etc/systemd/network/eth0.network
+```
+
+If the guest was already created as `unmanaged`, apply the updated Terraform
+configuration, then restart the container to apply the OS-type change:
+
+```sh
+# On your Terraform machine:
+terraform apply -var='ostemplate=local:vztmpl/nixos-nginx_26.11_amd64.tar.xz'
+
+# On arkay:
+pct shutdown 103
+pct start 103
+pct exec 103 -- /run/current-system/sw/bin/cat /etc/systemd/network/eth0.network
+```
+
+If the file is still missing, the running guest needs a network change to
+trigger Proxmox's network setup. On `arkay`, save the current `net0` value
+and temporarily switch to manual mode, then restore it; this preserves the
+MAC address and any other options:
+
+```sh
+net0=$(pct config 103 | sed -n 's/^net0: //p')
+test -n "$net0" || exit 1
+pct set 103 --net0 "$(printf '%s' "$net0" | sed -e 's/\(^\|,\)ip=[^,]*/\1ip=manual/' -e 's/\(^\|,\)ip6=[^,]*/\1ip6=manual/')"
+pct set 103 --net0 "$net0"
+pct exec 103 -- /run/current-system/sw/bin/networkctl reload
+pct exec 103 -- /run/current-system/sw/bin/networkctl reconfigure eth0
+pct exec 103 -- /run/current-system/sw/bin/ip -br addr show dev eth0
+```
+
+If the file exists but there is no address, inspect
+`pct exec 103 -- /run/current-system/sw/bin/journalctl -u systemd-networkd -n 50 --no-pager`.
+An IPv6 link-local `fe80::` address alone is not a usable remote SSH address;
+wait for DHCP/SLAAC or check the bridge and router configuration. With this
+guest's SSH configuration, NixOS opens port 22 in the firewall automatically.
 
 ## Secrets and deployment
 
@@ -97,26 +148,84 @@ zone read. The secret is required for renewal; put it in a persistent secret
 manager or provide it again after reboot. The service looks under `/run`,
 not `/etc`, so a reboot without re-provisioning leaves it unavailable.
 
-After the guest is reachable, deploy from the repository root:
+Lego uses the public resolver `1.1.1.1:53` to discover the Cloudflare zone.
+The internal DNS resolver reports `home.anolivebranch.dev` as a separate
+zone, but public DNS puts it under `anolivebranch.dev`. Without the public
+resolver, Lego can validate `*.anolivebranch.dev` and then fail for
+`*.home.anolivebranch.dev` with `cloudflare: failed to find zone
+home.anolivebranch.dev.: zone could not be found`. This does not mean the
+token is missing; it means Lego was looking for the wrong Cloudflare zone.
+To verify public DNS from your workstation:
 
 ```sh
-nixos-rebuild switch --flake .#ct-nginx-nixos --target-host root@<guest-address>
+dig @1.1.1.1 SOA _acme-challenge.home.anolivebranch.dev
 ```
 
-NixOS 26.11 includes the `nixos-rebuild` command in its tooling; the local
-machine needs Nix and SSH access. For a guest with no local Nix tooling, copy
-the closure to it and run `nixos-rebuild` there, or use a machine with Nix.
-The generated template already contains the initial configuration; normal
-changes can be deployed over SSH without rebuilding/recreating the LXC.
+The authority section should report `anolivebranch.dev` with Cloudflare
+nameservers. No separate Cloudflare zone or CNAME is needed for this setup.
 
-Check nginx, ACME and certificate access:
+After the guest is reachable, deploy from the repository root on Fedora (or
+another workstation with Nix). The flake provides `nixos-rebuild`, so it does
+not need to be installed system-wide and the workstation does not need to run
+NixOS:
+
+```sh
+nix run .#nixos-rebuild -- --help
+nix run .#nixos-rebuild -- switch \
+  --flake .#ct-nginx-nixos \
+  --target-host root@<guest-address>
+```
+
+Replace `<guest-address>` with the actual IPv4 or IPv6 address, without angle
+brackets. The command builds locally by default, copies the build closure over
+SSH, and activates it on the guest as root. The Fedora machine needs Nix and
+SSH access using one of the guest's authorized keys. The guest already has
+Nix; no second NixOS machine is required. To build on the guest instead (for
+example, to avoid a large local build), add `--build-host root@<guest-address>`
+to the same command; Fedora still evaluates the flake locally.
+
+If the copy step fails with `Bad owner or permissions on
+/etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf`, this can happen with a
+rootless Nix installation on Fedora: Nix's user namespace presents Fedora's
+root-owned SSH configuration as owned by `nobody`, which OpenSSH rejects.
+If you do not need custom SSH configuration, bypass the system config for
+this command:
+
+```sh
+NIX_SSHOPTS='-F /dev/null' nix run .#nixos-rebuild -- switch \
+  --flake .#ct-nginx-nixos \
+  --target-host root@<guest-address>
+```
+
+This still uses normal SSH keys and `known_hosts`; it only skips SSH config
+files. If you have a user-owned `~/.ssh/config` that you need, use
+`NIX_SSHOPTS="-F $HOME/.ssh/config"` instead. Do not change permissions on
+Fedora's system SSH files to work around this.
+
+The generated template already contains the initial configuration; normal
+changes can be deployed over SSH without rebuilding/recreating the LXC. If
+you prefer a bare `nixos-rebuild` command, `nix shell .#nixos-rebuild` opens
+a shell with it available.
+
+Check nginx and ACME from inside the guest:
 
 ```sh
 sudo systemctl status nginx acme-anolivebranch.dev
 sudo journalctl -u acme-order-renew-anolivebranch.dev -n 50 --no-pager
-sudo nginx -t
+sudo systemctl reload nginx
 curl -fsS http://127.0.0.1:8080/health
-sudo openssl x509 -in /var/lib/acme/anolivebranch.dev/fullchain.pem -noout -issuer -dates
+test -e /var/lib/acme/anolivebranch.dev/acme-success && echo "Real ACME certificate installed"
+```
+
+The reload runs `nginx -t` before reloading; it is useful when `nginx` itself
+is not on the guest's shell `PATH`. The health endpoint should return `ok`.
+
+If a switch reports `status 4` for ACME, inspect the renewal journal for the
+underlying error before changing credentials:
+
+```sh
+sudo journalctl -u acme-order-renew-anolivebranch.dev -n 100 --no-pager
+sudo systemctl restart acme-order-renew-anolivebranch.dev
 ```
 
 The module generates a temporary self-signed certificate so nginx can start
@@ -176,12 +285,63 @@ does not depend on the legacy paths.
 
 ## Testing and later Incus migration
 
-Test via direct addresses without changing DNS: use `curl --resolve` for
-an internal and external host, and check the expected redirect/HTTP status,
-TLS certificate, and backend. Also verify port `8443` is not exposed as
-plain HTTPS: it expects PROXY protocol, and trusts only the configured VPS
-WireGuard source. Keep the Debian VM running until the NixOS guest has
-passed these checks. Do not change DNS/VIPs during the first rollout.
+Test via the guest's direct IPv4 from your workstation without changing DNS
+or VIPs. `--resolve` overrides DNS for that hostname and port only;
+`--noproxy '*'` avoids an environment proxy. Do not use `-k`: normal HTTPS
+checks should verify the certificate and hostname.
+
+```sh
+guest=10.3.185.224
+
+# External host: HTTP redirects to HTTPS; HTTPS reaches Authentik.
+curl -sS --noproxy '*' --resolve "auth.anolivebranch.dev:80:$guest" \
+  -D - -o /dev/null http://auth.anolivebranch.dev/
+curl -sS --noproxy '*' --resolve "auth.anolivebranch.dev:443:$guest" \
+  -D - -o /dev/null https://auth.anolivebranch.dev/
+
+# Internal host: Proxmox should return 200.
+curl -sS --noproxy '*' --resolve "proxmox.home.anolivebranch.dev:443:$guest" \
+  -D - -o /dev/null https://proxmox.home.anolivebranch.dev/
+
+# Jellyfin: the root redirects to /web/, which should return 200.
+curl -sS --noproxy '*' --resolve "jellyfin.anolivebranch.dev:443:$guest" \
+  -D - -o /dev/null https://jellyfin.anolivebranch.dev/
+curl -sS --noproxy '*' --resolve "jellyfin.anolivebranch.dev:443:$guest" \
+  -D - -o /dev/null https://jellyfin.anolivebranch.dev/web/
+```
+
+Auth should return `301` on HTTP and `302` to its login flow on HTTPS.
+Look for `x-served-by` and `strict-transport-security` in the HTTPS headers.
+To verify the live certificate from Fedora (without needing `openssl` in the
+guest):
+
+```sh
+openssl s_client -connect "$guest:443" -servername auth.anolivebranch.dev \
+  -verify_hostname auth.anolivebranch.dev -verify_return_error </dev/null \
+  2>/dev/null | openssl x509 -noout -issuer -dates -ext subjectAltName
+```
+
+Expect Let's Encrypt and both wildcard SANs: `*.anolivebranch.dev` and
+`*.home.anolivebranch.dev`.
+
+Port `8443` expects HAProxy PROXY protocol, not plain HTTPS. The first
+command should fail (for example, curl exit `35` / connection reset); the
+second should return Authentik's `302`:
+
+```sh
+curl -sS --noproxy '*' --max-time 5 \
+  --resolve "auth.anolivebranch.dev:8443:$guest" \
+  -o /dev/null https://auth.anolivebranch.dev:8443/
+curl -sS --noproxy '*' --max-time 8 --haproxy-protocol \
+  --resolve "auth.anolivebranch.dev:8443:$guest" \
+  -D - -o /dev/null https://auth.anolivebranch.dev:8443/
+```
+
+The second command proves the listener understands PROXY protocol, not that
+the VPS path works. Also test from the VPS itself to verify its WireGuard
+source is trusted and forwarding works end to end. Keep the Debian VM running
+until the NixOS guest passes these checks. Do not change DNS/VIPs during the
+first rollout.
 
 For a later NixOS host with Incus, split out a hardware/Incus host config
 under `nixos/hosts` and use `virtualisation.incus.enable = true` plus

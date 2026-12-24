@@ -76,7 +76,7 @@ resource "proxmox_lxc" "nginx" {
   vmid         = var.vmid == 0 ? null : var.vmid
   hostname     = "ct-nginx-nixos"
   ostemplate   = var.ostemplate
-  ostype       = "unmanaged"
+  ostype       = "nixos"
   cmode        = "console"
   onboot       = true
   start        = true
@@ -116,4 +116,9 @@ output "container_id" {
 
 output "container_node" {
   value = proxmox_lxc.nginx.current_node
+}
+
+output "network_inspection" {
+  description = "Run on container_node to see addresses assigned inside the guest; DHCP/SLAAC addresses are not Terraform outputs."
+  value       = format("pct exec %d -- /run/current-system/sw/bin/ip -br addr show dev eth0", proxmox_lxc.nginx.vmid)
 }

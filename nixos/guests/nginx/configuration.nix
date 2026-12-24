@@ -88,6 +88,7 @@ in
         domain = "*.${certName}";
         extraDomainNames = [ "*.home.${certName}" ];
         dnsProvider = "cloudflare";
+        dnsResolver = "1.1.1.1:53";
         environmentFile = "/run/secrets/cloudflare-acme.env";
         group = config.services.nginx.group;
         reloadServices = [ "nginx.service" ];

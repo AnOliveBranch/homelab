@@ -26,6 +26,7 @@
 
       packages.${system} = {
         nginx-lxc = nginx.config.system.build.tarball;
+        nixos-rebuild = pkgs.nixos-rebuild;
         default = self.packages.${system}.nginx-lxc;
       };
 
