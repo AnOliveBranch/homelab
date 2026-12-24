@@ -57,5 +57,23 @@ __pycache__/
 # Ignore VS Code settings
 .vscode/
 
+# Ansible-related files to ignore
+# The default root path for Ansible config files on the controller
+.ansible/
+
+# Retry files generated for failed Ansible playbook runs
+*.retry
+
 # Ignore Ansible vault files
 vault.yml
+
+# Nix build outputs and related files to ignore
+# Ignore build outputs from performing a nix-build or `nix build` command
+result
+result-*
+
+# Ignore automatically generated direnv output
+.direnv
+
+# Ignore NixOS interactive test driver history
+**/.nixos-test-history

@@ -57,3 +57,9 @@ ansible-playbook -i localhost, ansible/terraform/destroy-playbook.yml --ask-vaul
 ```
 
 Review the destroy plan and type `destroy` to apply it.
+
+## NixOS guests
+
+The [NixOS nginx guest guide](nixos/guests/nginx/README.md) covers building a
+Proxmox LXC template, provisioning it separately from the Debian VM with
+Terraform, and an optional Keepalived VIP cutover.
